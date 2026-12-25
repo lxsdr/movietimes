@@ -10,6 +10,10 @@ RADIUS_KM = 40
 EXCLUDE = re.compile(r"blair", re.I)           # theaters to leave out, by name
 BUDGET = int(os.environ.get("BUDGET", "27"))   # requests per run; the Free plan allows 200 a week
 TZ = ZoneInfo("America/Chicago")
+# Premium formats that may be named in a showtime's auditorium.
+NAMED = {"IMAX": r"imax", "Dolby Cinema": r"dolby\s*cinema", "Dolby Atmos": r"atmos", "Grand Screen": r"grand\s*screen",
+         "ScreenX": r"screen\s*x", "MX4D": r"mx4d", "ACX Select": r"acx\s*select", "UltraScreen": r"ultra\s*screen",
+         "InfinityVision": r"infinity"}
 
 class Stop(Exception):
     pass
@@ -148,6 +152,11 @@ def main():
                 for c in codes:
                     data["formats"].setdefault(c, "")
 
+            rooms = {}
+            for s in shows:
+                rooms.setdefault(str(s["cinema_id"]), set()).add(str(s.get("auditorium")))
+            for t, names in sorted(rooms.items()):
+                print("  Auditoriums,", data["theaters"].get(t, {}).get("name", t) + ":", " | ".join(sorted(names)))
             rows = []
             seen = set()
             for s in shows:
@@ -156,10 +165,13 @@ def main():
                 titles = " ".join(f["title"] for f in films if f)
                 if not films or not films[0] or "3d" in codes or re.search(r"\b3-?D\b", titles, re.I):
                     continue
+                room = str(s.get("auditorium") or "")
                 start = local(s["starts_at"])
                 if start.date().isoformat() != day:
                     continue
                 fmt = ", ".join(data["formats"][c] for c in codes if data["formats"].get(c))
+                found = [n for n, p in NAMED.items() if re.search(p, room, re.I) and n not in fmt]
+                fmt = ", ".join(([fmt] if fmt else []) + found)
                 key = (s["cinema_id"], s["film_ids"][0], start.hour, start.minute, fmt)
                 if key in seen:                 # same film, time and format in a second room
                     continue
