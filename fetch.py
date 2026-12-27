@@ -15,6 +15,13 @@ NAMED = {"IMAX": r"imax", "Dolby Cinema": r"dolby\s*cinema", "Dolby Atmos": r"at
          "ScreenX": r"screen\s*x", "MX4D": r"mx4d", "ACX Select": r"acx\s*select", "UltraScreen": r"ultra\s*screen",
          "InfinityVision": r"infinity"}
 
+# The service drops chain names from some theaters.
+RENAME = {"westroads": "AMC Westroads 14", "council bluffs": "AMC Council Bluffs 17", "majestic": "Marcus Majestic",
+          "twin creek": "Marcus Twin Creek", "village pointe": "Marcus Village Pointe",
+          "oakview": "B&B Omaha Oakview Plaza 14", "aksarben": "ACX Aksarben Cinema"}
+# Premium rooms by theater and screen, for example {("oakview", "Screen 1"): "Grand Screen"}.
+SCREENS = {}
+
 class Stop(Exception):
     pass
 
@@ -114,6 +121,8 @@ def main():
             if not theaters:
                 sys.exit("The service returned no theaters near Omaha.")
             data["theaters"], data["theaters_at"] = theaters, today.isoformat()
+        for t in data["theaters"].values():
+            t["name"] = next((new for part, new in RENAME.items() if part in t["name"].lower()), t["name"])
         ids = ",".join(data["theaters"])
 
         # Nearer and staler dates go first, so today and tomorrow stay freshest.
@@ -157,6 +166,17 @@ def main():
                 rooms.setdefault(str(s["cinema_id"]), set()).add(str(s.get("auditorium")))
             for t, names in sorted(rooms.items()):
                 print("  Auditoriums,", data["theaters"].get(t, {}).get("name", t) + ":", " | ".join(sorted(names)))
+            # Which film played on which screen, to work out the premium rooms.
+            for tid, theater in data["theaters"].items():
+                if not re.search(r"oakview|alamo", theater["name"], re.I):
+                    continue
+                plan = {}
+                for s in sorted(shows, key=lambda s: local(s["starts_at"])):
+                    if str(s["cinema_id"]) == tid and s.get("auditorium"):
+                        title = data["films"].get(str(s["film_ids"][0]), {}).get("title", "?")
+                        plan.setdefault(s["auditorium"], []).append(local(s["starts_at"]).strftime("%H:%M ") + title[:14])
+                for room in sorted(plan):
+                    print("  Screens,", day, theater["name"], "|", room, "|", "; ".join(plan[room]))
             rows = []
             seen = set()
             for s in shows:
@@ -170,6 +190,8 @@ def main():
                 if start.date().isoformat() != day:
                     continue
                 fmt = ", ".join(data["formats"][c] for c in codes if data["formats"].get(c))
+                name = data["theaters"].get(str(s["cinema_id"]), {}).get("name", "").lower()
+                fmt = ", ".join([fmt] * bool(fmt) + [v for (part, r), v in SCREENS.items() if part in name and r == room])
                 found = [n for n, p in NAMED.items() if re.search(p, room, re.I) and n not in fmt]
                 fmt = ", ".join(([fmt] if fmt else []) + found)
                 key = (s["cinema_id"], s["film_ids"][0], start.hour, start.minute, fmt)
