@@ -23,7 +23,7 @@ jobs:
       - name: Fetch showtimes
         run: python fetch.py
         env:
-          SHOWTIMES_TOKEN: ${{ secrets.SHOWTIMES_TOKEN }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       - name: Save data
         run: |
